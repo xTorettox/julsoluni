@@ -585,7 +585,7 @@ if check_password():
     c_validez = st.text_input("Mantenimiento de la oferta", "7 días")
     c_entrega = st.text_input("Plazo de entrega", "Inmediata")
     c_pago = st.text_input("Condiciones de pago", key="pago_key")
-    c_vendedor = st.text_input("Vendedor / Mecánico", "Jomac")
+    c_vendedor = st.text_input("Vendedor / Mecánico", "Julio Solari")
     c_obs = st.text_area("Observaciones", key="obs_key")
 
   with col_tot:
