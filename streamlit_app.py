@@ -266,7 +266,7 @@ if check_password():
       f"Usuario conectado: **{st.session_state.get('logged_user', '')}**"
   )
 
-  # --- BARRA LATERAL (CONFIGURACIÓN, LOGO Y PLANTILLAS) ---
+  # --- BARRA LATERAL (CONFIGURACIÓN Y LOGO) ---
   with st.sidebar:
     st.header("⚙️ Configuración del Taller")
 
@@ -280,7 +280,7 @@ if check_password():
     st.divider()
     st.subheader("🖼️ Logo Institucional")
 
-    # Cargar Logo actual de Supabase
+    # Obtener Logo actual de Supabase
     logo_activo_b64 = None
     if supabase:
       try:
@@ -302,117 +302,87 @@ if check_password():
           caption="Logo Actual en BD",
       )
     else:
-      st.info("Sin logo cargado.")
+      st.info("Sin logo cargado en la Base de Datos.")
 
     archivo_logo = st.file_uploader(
         "Subir / Cambiar Logo", type=["png", "jpg", "jpeg"]
     )
-    if archivo_logo and st.button("Guardar Logo en BD"):
-      b64_str = base64.b64encode(archivo_logo.read()).decode("utf-8")
-      if supabase:
-        try:
-          supabase.table("taller_config").upsert(
-              {
-                  "nombre_clave": "logo_activo",
-                  "valor_texto": archivo_logo.name,
-                  "imagen_base64": b64_str,
-              },
-              on_conflict=["nombre_clave"],
-          ).execute()
-          st.success("¡Logo actualizado!")
-          st.rerun()
-        except Exception as e:
-          st.error(f"Error: {e}")
-
-    st.divider()
-    st.subheader("📑 Guardar Plantilla Rápida")
-    nombre_nueva_plantilla = st.text_input("Nombre de la Plantilla")
-    if st.button("💾 Guardar Estado Actual como Plantilla"):
-      if not nombre_nueva_plantilla:
-        st.warning("Ingresá un nombre para la plantilla.")
-      else:
-        # Guardará el estado que esté en la sesión actual
-        items_a_guardar = st.session_state.get(
-            "editor_items",
-            [
-                {
-                    "Cantidad": 1.0,
-                    "Código": "",
-                    "Descripción": "",
-                    "Unitario": 0.0,
-                }
-            ],
-        )
+    if archivo_logo:
+      if st.button("💾 Guardar Logo en BD", type="primary"):
+        b64_str = base64.b64encode(archivo_logo.read()).decode("utf-8")
         if supabase:
           try:
-            supabase.table("presupuestos_plantillas").upsert(
+            supabase.table("taller_config").upsert(
                 {
-                    "nombre_plantilla": nombre_nueva_plantilla,
-                    "detalles": items_a_guardar,
+                    "nombre_clave": "logo_activo",
+                    "valor_texto": archivo_logo.name,
+                    "imagen_base64": b64_str,
                 },
-                on_conflict=["nombre_plantilla"],
+                on_conflict=["nombre_clave"],
             ).execute()
-            st.success(f"¡Plantilla '{nombre_nueva_plantilla}' guardada!")
-          except Exception as ex:
-            st.error(f"Error: {ex}")
+            st.success("¡Logo guardado en Supabase con éxito!")
+            st.rerun()
+          except Exception as e:
+            st.error(f"Error al guardar logo: {e}")
 
   # --- CUERPO PRINCIPAL ---
 
-  # 1. Selector de Plantillas Disponibles para Cargar
-  plantilla_cargada = None
+  # Obtener Clientes y Plantillas de Supabase
+  clientes_db = []
+  plantillas_db = []
   if supabase:
     try:
-      res_p = supabase.table("presupuestos_plantillas").select("*").execute()
-      if res_p.data:
-        nombres_p = ["-- Cargar Plantilla Predeterminada --"] + [
-            p["nombre_plantilla"] for p in res_p.data
-        ]
-        sel_p = st.selectbox("⚡ Cargar ítems desde Plantilla", nombres_p)
-        if sel_p != "-- Cargar Plantilla Predeterminada --":
-          plantilla_cargada = next(
-              p for p in res_p.data if p["nombre_plantilla"] == sel_p
-          )
+      res_cli = supabase.table("clientes_taller").select("*").execute()
+      if res_cli.data:
+        clientes_db = res_cli.data
     except:
       pass
 
+    try:
+      res_p = supabase.table("presupuestos_plantillas").select("*").execute()
+      if res_p.data:
+        plantillas_db = res_p.data
+    except:
+      pass
+
+  # 1. Selector Estratégico para Cargar Plantilla
+  plantilla_cargada = None
+  if plantillas_db:
+    nombres_p = ["-- Seleccionar Plantilla para Cargar --"] + [
+        p["nombre_plantilla"] for p in plantillas_db
+    ]
+    sel_p = st.selectbox("⚡ Cargar Plantilla Predeterminada", nombres_p)
+    if sel_p != "-- Seleccionar Plantilla para Cargar --":
+      plantilla_cargada = next(
+          p for p in plantillas_db if p["nombre_plantilla"] == sel_p
+      )
+
   st.divider()
 
-  # 2. Gestión de Clientes (Botones estratégicos)
+  # 2. Gestión de Clientes (Botones estratégicos arriba)
   st.subheader("👤 Datos del Cliente")
 
-  col_c1, col_c2 = st.columns([3, 1])
   cliente_nombre_val = ""
   cliente_dir_val = ""
   cliente_ciudad_val = "Neuquén (8300)"
   cliente_tel_val = ""
 
-  if supabase:
-    try:
-      res_cli = supabase.table("clientes_taller").select("*").execute()
-      clientes_db = res_cli.data if res_cli.data else []
-    except:
-      clientes_db = []
-  else:
-    clientes_db = []
-
-  with col_c1:
-    if clientes_db:
-      nombres_clientes = ["-- Seleccionar Cliente Existente --"] + [
-          c["nombre"] for c in clientes_db
-      ]
-      cliente_elegido_combo = st.selectbox(
-          "📂 Cargar Cliente Guardado", nombres_clientes
+  if clientes_db:
+    nombres_clientes = ["-- Cargar Cliente Existente --"] + [
+        c["nombre"] for c in clientes_db
+    ]
+    cliente_elegido_combo = st.selectbox(
+        "📂 Seleccionar de la Base de Datos", nombres_clientes
+    )
+    if cliente_elegido_combo != "-- Cargar Cliente Existente --":
+      cli_obj = next(
+          c for c in clientes_db if c["nombre"] == cliente_elegido_combo
       )
-      if cliente_elegido_combo != "-- Seleccionar Cliente Existente --":
-        cli_obj = next(
-            c for c in clientes_db if c["nombre"] == cliente_elegido_combo
-        )
-        cliente_nombre_val = cli_obj.get("nombre", "")
-        cliente_dir_val = cli_obj.get("direccion", "")
-        cliente_ciudad_val = cli_obj.get("ciudad", "Neuquén (8300)")
-        cliente_tel_val = cli_obj.get("telefono", "")
+      cliente_nombre_val = cli_obj.get("nombre", "")
+      cliente_dir_val = cli_obj.get("direccion", "")
+      cliente_ciudad_val = cli_obj.get("ciudad", "Neuquén (8300)")
+      cliente_tel_val = cli_obj.get("telefono", "")
 
-  # Formulario de datos del cliente editable
   col1, col2, col3 = st.columns(3)
   with col1:
     nro_presupuesto = st.text_input("Número de Presupuesto", "135")
@@ -426,21 +396,18 @@ if check_password():
     cliente_ciudad = st.text_input("Ciudad / C.P.", value=cliente_ciudad_val)
     cliente_tel = st.text_input("Teléfono del Cliente", value=cliente_tel_val)
 
-  # Botón para guardar cliente comparando si ya existe
   if st.button("💾 Guardar Cliente en Base de Datos"):
     if not cliente_nombre:
       st.warning("Ingresá al menos el nombre del cliente.")
     else:
       if supabase:
         try:
-          # Verificamos si ya existe por nombre
           existente = [
               c for c in clientes_db if c["nombre"].lower() == cliente_nombre.lower()
           ]
           if existente:
             st.info(
-                f"El cliente '{cliente_nombre}' ya se encuentra en la base de"
-                " datos."
+                f"El cliente '{cliente_nombre}' ya figura en la base de datos."
             )
           else:
             supabase.table("clientes_taller").insert({
@@ -449,9 +416,7 @@ if check_password():
                 "ciudad": cliente_ciudad,
                 "telefono": cliente_tel,
             }).execute()
-            st.success(
-                f"¡Cliente '{cliente_nombre}' guardado con éxito en la BD!"
-            )
+            st.success(f"¡Cliente '{cliente_nombre}' guardado en Supabase!")
             st.rerun()
         except Exception as e:
           st.error(f"Error al guardar cliente: {e}")
@@ -459,7 +424,7 @@ if check_password():
   st.divider()
   st.subheader("📦 Detalle de Repuestos y Servicios")
 
-  # Determinar los ítems iniciales
+  # Determinar ítems iniciales según plantilla seleccionada
   if plantilla_cargada and plantilla_cargada.get("detalles"):
     df_inicial = pd.DataFrame(plantilla_cargada["detalles"])
   else:
@@ -478,6 +443,37 @@ if check_password():
       use_container_width=True,
       key="editor_items",
   )
+
+  # Botón intuitivo para guardar el estado actual como plantilla
+  col_pl1, col_pl2 = st.columns([2, 1])
+  with col_pl1:
+    nombre_nueva_plantilla = st.text_input(
+        "Nombre para guardar como nueva plantilla",
+        placeholder="Ej: Service Hilux 2.8",
+    )
+  with col_pl2:
+    st.write("")  # Alineación visual
+    st.write("")
+    if st.button("📑 Guardar Estado Actual como Plantilla"):
+      if not nombre_nueva_plantilla:
+        st.warning("Escribí un nombre para la plantilla.")
+      else:
+        items_a_guardar = edited_df.to_dict(orient="records")
+        if supabase:
+          try:
+            supabase.table("presupuestos_plantillas").upsert(
+                {
+                    "nombre_plantilla": nombre_nueva_plantilla,
+                    "detalles": items_a_guardar,
+                },
+                on_conflict=["nombre_plantilla"],
+            ).execute()
+            st.success(
+                f"¡Plantilla '{nombre_nueva_plantilla}' guardada en Supabase!"
+            )
+            st.rerun()
+          except Exception as ex:
+            st.error(f"Error al guardar plantilla: {ex}")
 
   # Cálculos de Totales
   if not edited_df.empty and "Cantidad" in edited_df.columns:
@@ -541,7 +537,7 @@ if check_password():
           "obs": c_obs,
       }
 
-      # Almacenar en historial de presupuestos emitidos
+      # Guardar en historial de presupuestos emitidos en Supabase
       if supabase:
         try:
           payload = {
