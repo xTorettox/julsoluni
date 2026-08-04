@@ -3,7 +3,7 @@ import io
 import os
 from datetime import datetime
 import pandas as pd
-from PIL import Image as PILImage  # <--- Importante para calcular el aspect ratio
+from PIL import Image as PILImage
 import streamlit as st
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -17,21 +17,25 @@ except ImportError:
   create_client = None
 
 st.set_page_config(
-    page_title="Gestión de Presupuestos - Taller",
+    page_title="Gestión de Presupuestos - Universal Servicios",
     page_icon="📋",
     layout="wide",
 )
 
 # --- CONEXIÓN SUPABASE ---
-SUPABASE_URL = st.secrets.get("SUPABASE_URL", "")
-SUPABASE_KEY = st.secrets.get("SUPABASE_KEY", "")
+SUPABASE_URL = st.secrets.get("SUPABASE_URL") or st.secrets.get(
+    "passwords", {}
+).get("SUPABASE_URL", "")
+SUPABASE_KEY = st.secrets.get("SUPABASE_KEY") or st.secrets.get(
+    "passwords", {}
+).get("SUPABASE_KEY", "")
 
 supabase = None
 if create_client and SUPABASE_URL and SUPABASE_KEY:
   try:
     supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
   except Exception as e:
-    st.error(f"Error crítico al conectar con Supabase: {e}")
+    st.error(f"Error al conectar con Supabase: {e}")
 
 
 def desencriptar(texto_enc):
@@ -75,7 +79,7 @@ def check_password():
   return True
 
 
-# --- GENERADOR DE PDF CON LOGO ---
+# --- GENERADOR DE PDF ---
 def generar_pdf(
     datos_empresa, datos_cliente, df_items, totales, condiciones, logo_b64=None
 ):
@@ -116,15 +120,12 @@ def generar_pdf(
       img_data = base64.b64decode(logo_b64)
       img_buffer = io.BytesIO(img_data)
 
-      # 1. Leemos las dimensiones reales para no deformar la imagen
       pil_img = PILImage.open(img_buffer)
       orig_w, orig_h = pil_img.size
 
-      # 2. Fijamos topes máximos (ancho y alto)
       max_w = 180.0
       max_h = 65.0
 
-      # 3. Calculamos la escala manteniendo la proporción exacta
       ratio = min(max_w / orig_w, max_h / orig_h)
       new_w = orig_w * ratio
       new_h = orig_h * ratio
@@ -135,7 +136,7 @@ def generar_pdf(
 
       elements.append(logo_rl)
       elements.append(Spacer(1, 8))
-    except Exception as e:
+    except Exception:
       elements.append(
           Paragraph(f"<b>{datos_empresa['nombre']}</b>", titulo_estilo)
       )
@@ -144,7 +145,6 @@ def generar_pdf(
         Paragraph(f"<b>{datos_empresa['nombre']}</b>", titulo_estilo)
     )
 
-  # Datos del Emisor colocados justo debajo del logo
   info_taller_text = f"""
     <b>{datos_empresa['nombre']}</b><br/>
     <b>E-mail:</b> {datos_empresa['email']} | <b>Dirección:</b> {datos_empresa['direccion']} - {datos_empresa['ciudad']}<br/>
@@ -153,7 +153,6 @@ def generar_pdf(
   elements.append(Paragraph(info_taller_text, normal_estilo))
   elements.append(Spacer(1, 14))
 
-  # Texto con número y versión
   nro_ver_str = f"{datos_empresa['nro']} (v{datos_empresa.get('version', 0)})"
 
   header_data = [
@@ -272,26 +271,37 @@ def generar_pdf(
   buffer.seek(0)
   return buffer
 
+
+# --- INICIALIZAR ESTADOS CLAVE ---
+if "cli_nom_key" not in st.session_state:
+  st.session_state.cli_nom_key = ""
+  st.session_state.cli_dir_key = ""
+  st.session_state.cli_ciu_key = "Neuquén (8300)"
+  st.session_state.cli_tel_key = ""
+
+if "obs_key" not in st.session_state:
+  st.session_state.obs_key = "Precios sin IVA incluido."
+if "pago_key" not in st.session_state:
+  st.session_state.pago_key = "Cuenta corriente / Transferencia"
+
 # --- FLUJO PRINCIPAL ---
 if check_password():
   st.title("🛠️ Generador y Gestión Integral - Taller")
 
-  # Mover indicadores de conexión
   if not supabase:
     st.error(
-        "❌ No hay conexión con Supabase. Revisá que SUPABASE_URL y"
-        " SUPABASE_KEY estén en secrets.toml"
+        "❌ No hay conexión con Supabase. Revisá las credenciales en"
+        " secrets.toml"
     )
 
-  # --- BARRA LATERAL (DATOS EMISOR Y LOGO) ---
   with st.sidebar:
-    st.header("⚙️ Configuración del Taller")
-    t_nombre = st.text_input("Nombre del Taller", "JOMAC COMERCIAL S.C.")
-    t_email = st.text_input("E-mail", "ventas@jomac.com.ar")
-    t_dir = st.text_input("Dirección", "JJ. Lastra 1120")
+    st.header("Datos del Taller")
+    t_nombre = st.text_input("Nombre del Taller", "Universal Servicios y Logística")
+    t_email = st.text_input("E-mail", "julio.solari@universalservicios.com.ar")
+    t_dir = st.text_input("Dirección", "Edelman 174")
     t_ciudad = st.text_input("Ciudad", "Neuquén Capital")
-    t_tel = st.text_input("Teléfono", "0299-4434271")
-    t_cel = st.text_input("Celular", "2995328146")
+    t_tel = st.text_input("Teléfono", "+54 9 299 555-0177")
+    t_cel = st.text_input("Celular", "+54 9 299 555-0177")
 
     st.divider()
     st.subheader("🖼️ Logo Institucional")
@@ -339,7 +349,6 @@ if check_password():
         except Exception as err_l:
           st.error(f"Error al guardar logo: {err_l}")
 
-  # --- OBTENER DATOS DE BASE DE DATOS ---
   clientes_db = []
   plantillas_db = []
   presupuestos_db = []
@@ -349,13 +358,13 @@ if check_password():
       res_c = supabase.table("clientes_taller").select("*").execute()
       clientes_db = res_c.data if res_c.data else []
     except Exception as e:
-      st.error(f"Error leyendo clientes: {e}")
+      pass
 
     try:
       res_p = supabase.table("presupuestos_plantillas").select("*").execute()
       plantillas_db = res_p.data if res_p.data else []
     except Exception as e:
-      st.error(f"Error leyendo plantillas: {e}")
+      pass
 
     try:
       res_pr = (
@@ -366,31 +375,79 @@ if check_password():
       )
       presupuestos_db = res_pr.data if res_pr.data else []
     except Exception as e:
-      st.error(f"Error leyendo presupuestos: {e}")
+      pass
+
+  st.subheader("📄 Identificación del Presupuesto")
+  siguiente_nro = 136
+  if presupuestos_db:
+    numeros = [
+        int(p["nro_presupuesto"])
+        for p in presupuestos_db
+        if str(p.get("nro_presupuesto", "")).isdigit()
+    ]
+    if numeros:
+      max_nro = max(numeros)
+      if max_nro >= 135:
+        siguiente_nro = max_nro + 1
+
+  if "version_actual" not in st.session_state:
+    st.session_state["version_actual"] = 0
+
+  if "nro_presupuesto_val" not in st.session_state:
+    st.session_state["nro_presupuesto_val"] = str(siguiente_nro)
+
+  col_pres1, col_pres2, col_pres3 = st.columns(3)
+  with col_pres1:
+    nro_presupuesto = st.text_input(
+        "Número de Presupuesto", value=st.session_state["nro_presupuesto_val"]
+    )
+  with col_pres2:
+    fecha_presupuesto = st.date_input("Fecha")
+  with col_pres3:
+    v_curr = st.session_state.get("version_actual", 0)
+    st.markdown(f"**Versión Actual:** `v{v_curr}`")
+
+  st.divider()
 
   # ==========================================
-  # SECCIÓN 1: PLANTILLAS (CARGAR / ELIMINAR)
+  # SECCIÓN PLANTILLAS
   # ==========================================
-  st.subheader("⚡ Plantillas de Presupuesto")
+  st.subheader("⚡ Cargar Plantilla")
   col_p1, col_p2, col_p3 = st.columns([3, 1, 1])
 
-  plantilla_seleccionada = None
   with col_p1:
     nombres_p = ["-- Ninguna (Presupuesto en blanco) --"] + [
         p["nombre_plantilla"] for p in plantillas_db
     ]
-    p_elegida = st.selectbox("Seleccionar Plantilla", nombres_p)
+    p_elegida = st.selectbox("Seleccionar Plantilla Predeterminada", nombres_p)
 
   with col_p2:
     st.write("")
     st.write("")
-    if st.button("📂 Cargar Plantilla") and p_elegida != "-- Ninguna (Presupuesto en blanco) --":
+    if (
+        st.button("📂 Cargar Plantilla")
+        and p_elegida != "-- Ninguna (Presupuesto en blanco) --"
+    ):
       plantilla_seleccionada = next(
           p for p in plantillas_db if p["nombre_plantilla"] == p_elegida
       )
+      
+      # Cargamos ítems
       st.session_state["items_actuales"] = plantilla_seleccionada.get(
           "detalles", []
       )
+      
+      # Concatenamos observaciones nuevas sin pisar todo
+      obs_plantilla = plantilla_seleccionada.get("observaciones_defecto", "")
+      obs_actual = st.session_state.get("obs_key", "")
+      if obs_plantilla and obs_plantilla not in obs_actual:
+          st.session_state.obs_key = f"{obs_actual}\n{obs_plantilla}".strip()
+          
+      # Cargamos la condición de pago de la plantilla
+      pago_plantilla = plantilla_seleccionada.get("condiciones_pago", "")
+      if pago_plantilla:
+          st.session_state.pago_key = pago_plantilla
+          
       st.success(f"¡Plantilla '{p_elegida}' cargada!")
 
   with col_p3:
@@ -401,19 +458,16 @@ if check_password():
         and p_elegida != "-- Ninguna (Presupuesto en blanco) --"
     ):
       if supabase:
-        try:
-          supabase.table("presupuestos_plantillas").delete().eq(
-              "nombre_plantilla", p_elegida
-          ).execute()
-          st.success(f"Plantilla '{p_elegida}' eliminada.")
-          st.rerun()
-        except Exception as ex:
-          st.error(f"Error al eliminar plantilla: {ex}")
+        supabase.table("presupuestos_plantillas").delete().eq(
+            "nombre_plantilla", p_elegida
+        ).execute()
+        st.success(f"Plantilla '{p_elegida}' eliminada.")
+        st.rerun()
 
   st.divider()
 
   # ==========================================
-  # SECCIÓN 2: CLIENTES (CARGAR / GUARDAR / MODIFICAR / ELIMINAR)
+  # SECCIÓN CLIENTES (USANDO KEYS)
   # ==========================================
   st.subheader("👤 Datos del Cliente")
 
@@ -425,56 +479,42 @@ if check_password():
     ]
     cli_elegido = st.selectbox("Buscar en Agenda de Clientes", nombres_cli)
 
-  if "cli_nombre" not in st.session_state:
-    st.session_state["cli_nombre"] = ""
-    st.session_state["cli_dir"] = ""
-    st.session_state["cli_ciudad"] = "Neuquén (8300)"
-    st.session_state["cli_tel"] = ""
-
   with col_cli_btn1:
     st.write("")
     st.write("")
-    if st.button("📂 Cargar Datos") and cli_elegido != "-- Seleccionar Cliente Guardado --":
+    if (
+        st.button("📂 Cargar Datos")
+        and cli_elegido != "-- Seleccionar Cliente Guardado --"
+    ):
       c_obj = next(c for c in clientes_db if c["nombre"] == cli_elegido)
-      st.session_state["cli_nombre"] = c_obj.get("nombre", "")
-      st.session_state["cli_dir"] = c_obj.get("direccion", "")
-      st.session_state["cli_ciudad"] = c_obj.get("ciudad", "Neuquén (8300)")
-      st.session_state["cli_tel"] = c_obj.get("telefono", "")
+      # Al usar las session_state keys ligadas a los inputs, se fuerzan los updates reales
+      st.session_state.cli_nom_key = c_obj.get("nombre", "")
+      st.session_state.cli_dir_key = c_obj.get("direccion", "")
+      st.session_state.cli_ciu_key = c_obj.get("ciudad", "Neuquén (8300)")
+      st.session_state.cli_tel_key = c_obj.get("telefono", "")
       st.success(f"Datos de '{cli_elegido}' cargados.")
 
   with col_cli_btn2:
     st.write("")
     st.write("")
-    if st.button("🗑️ Eliminar Cliente") and cli_elegido != "-- Seleccionar Cliente Guardado --":
+    if (
+        st.button("🗑️ Eliminar Cliente")
+        and cli_elegido != "-- Seleccionar Cliente Guardado --"
+    ):
       if supabase:
-        try:
-          supabase.table("clientes_taller").delete().eq(
-              "nombre", cli_elegido
-          ).execute()
-          st.success(f"Cliente '{cli_elegido}' eliminado de la BD.")
-          st.rerun()
-        except Exception as ex:
-          st.error(f"Error al eliminar cliente: {ex}")
+        supabase.table("clientes_taller").delete().eq(
+            "nombre", cli_elegido
+        ).execute()
+        st.success(f"Cliente '{cli_elegido}' eliminado de la BD.")
+        st.rerun()
 
-  # Formulario del Cliente
-  col1, col2, col3 = st.columns(3)
-  with col1:
-    nro_presupuesto = st.text_input("Número de Presupuesto", "135")
-    fecha_presupuesto = st.date_input("Fecha")
-  with col2:
-    c_nom = st.text_input(
-        "Cliente / Razón Social", value=st.session_state["cli_nombre"]
-    )
-    c_dir = st.text_input(
-        "Dirección del Cliente", value=st.session_state["cli_dir"]
-    )
-  with col3:
-    c_ciu = st.text_input(
-        "Ciudad / C.P.", value=st.session_state["cli_ciudad"]
-    )
-    c_tel = st.text_input(
-        "Teléfono del Cliente", value=st.session_state["cli_tel"]
-    )
+  col_c1, col_c2 = st.columns(2)
+  with col_c1:
+    c_nom = st.text_input("Cliente / Razón Social", key="cli_nom_key")
+    c_dir = st.text_input("Dirección del Cliente", key="cli_dir_key")
+  with col_c2:
+    c_tel = st.text_input("Teléfono del Cliente", key="cli_tel_key")
+    c_ciu = st.text_input("Ciudad / C.P.", key="cli_ciu_key")
 
   col_abm_c1, col_abm_c2 = st.columns(2)
   with col_abm_c1:
@@ -482,38 +522,32 @@ if check_password():
       if not c_nom:
         st.warning("Escribí al menos el nombre del cliente.")
       elif supabase:
-        try:
-          supabase.table("clientes_taller").insert({
-              "nombre": c_nom,
-              "direccion": c_dir,
-              "ciudad": c_ciu,
-              "telefono": c_tel,
-          }).execute()
-          st.success(f"¡Cliente '{c_nom}' guardado en Supabase!")
-          st.rerun()
-        except Exception as err_c:
-          st.error(f"Error al guardar cliente: {err_c}")
+        supabase.table("clientes_taller").insert({
+            "nombre": c_nom,
+            "direccion": c_dir,
+            "ciudad": c_ciu,
+            "telefono": c_tel,
+        }).execute()
+        st.success(f"¡Cliente '{c_nom}' guardado en Supabase!")
+        st.rerun()
 
   with col_abm_c2:
     if st.button("✏️ Modificar Cliente Actual"):
       if not c_nom:
         st.warning("Seleccioná o escribí el cliente a modificar.")
       elif supabase:
-        try:
-          supabase.table("clientes_taller").update({
-              "direccion": c_dir,
-              "ciudad": c_ciu,
-              "telefono": c_tel,
-          }).eq("nombre", c_nom).execute()
-          st.success(f"¡Cliente '{c_nom}' actualizado!")
-          st.rerun()
-        except Exception as err_u:
-          st.error(f"Error al actualizar cliente: {err_u}")
+        supabase.table("clientes_taller").update({
+            "direccion": c_dir,
+            "ciudad": c_ciu,
+            "telefono": c_tel,
+        }).eq("nombre", c_nom).execute()
+        st.success(f"¡Cliente '{c_nom}' actualizado!")
+        st.rerun()
 
   st.divider()
 
   # ==========================================
-  # SECCIÓN 3: DETALLE DE ÍTEMS Y PLANTILLAS
+  # SECCIÓN ÍTEMS Y GUARDADO DE PLANTILLA
   # ==========================================
   st.subheader("📦 Detalle de Repuestos y Servicios")
 
@@ -530,37 +564,7 @@ if check_password():
       key="editor_items",
   )
 
-  # Botón para Guardar la Tabla actual como Plantilla
-  col_pl1, col_pl2 = st.columns([2, 1])
-  with col_pl1:
-    nombre_nueva_plantilla = st.text_input(
-        "Nombre para guardar estos ítems como Plantilla",
-        placeholder="Ej: Service Toyota Hilux",
-    )
-  with col_pl2:
-    st.write("")
-    st.write("")
-    if st.button("📑 Guardar como Nueva Plantilla"):
-      if not nombre_nueva_plantilla:
-        st.warning("Escribí un nombre para la plantilla.")
-      elif supabase:
-        try:
-          items_list = edited_df.to_dict(orient="records")
-          supabase.table("presupuestos_plantillas").upsert(
-              {
-                  "nombre_plantilla": nombre_nueva_plantilla,
-                  "detalles": items_list,
-              },
-              on_conflict=["nombre_plantilla"],
-          ).execute()
-          st.success(
-              f"¡Plantilla '{nombre_nueva_plantilla}' guardada en Supabase!"
-          )
-          st.rerun()
-        except Exception as ex_p:
-          st.error(f"Error al guardar plantilla: {ex_p}")
-
-  # Cálculos
+  # Cálculos de la tabla para los totales
   if not edited_df.empty and "Cantidad" in edited_df.columns:
     edited_df["Importe"] = edited_df["Cantidad"].astype(float) * edited_df[
         "Unitario"
@@ -572,6 +576,7 @@ if check_password():
   iva = subtotal_neto * 0.21
   total_final = subtotal_neto + iva
 
+  # --- CONDICIONES COMERCIALES (CON KEYS) ---
   st.markdown("---")
   col_cond, col_tot = st.columns([2, 1])
 
@@ -579,11 +584,9 @@ if check_password():
     st.subheader("Condiciones Comerciales")
     c_validez = st.text_input("Mantenimiento de la oferta", "7 días")
     c_entrega = st.text_input("Plazo de entrega", "Inmediata")
-    c_pago = st.text_input(
-        "Condiciones de pago", "Cuenta corriente / Transferencia"
-    )
+    c_pago = st.text_input("Condiciones de pago", key="pago_key")
     c_vendedor = st.text_input("Vendedor / Mecánico", "Jomac")
-    c_obs = st.text_area("Observaciones", "Precios sin IVA incluido.")
+    c_obs = st.text_area("Observaciones", key="obs_key")
 
   with col_tot:
     st.subheader("Totales")
@@ -591,12 +594,54 @@ if check_password():
     st.write(f"**IVA (21%):** $ {iva:,.2f}")
     st.markdown(f"### **TOTAL: $ {total_final:,.2f}**")
 
+  # --- BOTÓN PARA GUARDAR COMO PLANTILLA (SUMANDO OBS Y PAGO) ---
+  st.write("")
+  col_pl1, col_pl2 = st.columns([2, 1])
+  with col_pl1:
+    nombre_nueva_plantilla = st.text_input(
+        "Nombre para guardar estos ítems y condiciones como Plantilla",
+        placeholder="Ej: Service Toyota Hilux",
+    )
+  with col_pl2:
+    st.write("")
+    st.write("")
+    if st.button("📑 Guardar como Nueva Plantilla"):
+      if not nombre_nueva_plantilla:
+        st.warning("Escribí un nombre para la plantilla.")
+      elif supabase:
+        items_list = edited_df.to_dict(orient="records")
+        supabase.table("presupuestos_plantillas").upsert(
+            {
+                "nombre_plantilla": nombre_nueva_plantilla,
+                "detalles": items_list,
+                "observaciones_defecto": st.session_state.obs_key,
+                "condiciones_pago": st.session_state.pago_key
+            },
+            on_conflict=["nombre_plantilla"],
+        ).execute()
+        st.success(f"¡Plantilla '{nombre_nueva_plantilla}' guardada!")
+        st.rerun()
+
   st.divider()
 
   if st.button("📄 Generar y Descargar PDF del Presupuesto", type="primary"):
     if not c_nom:
       st.warning("¡Falta ingresar el nombre del cliente!")
     else:
+      v_actual = st.session_state.get("version_actual", 0)
+      es_edit = st.session_state.get("es_edicion", False)
+      existe_en_db = any(
+          p["nro_presupuesto"] == nro_presupuesto for p in presupuestos_db
+      )
+
+      if es_edit or existe_en_db:
+        version_final = v_actual + 1
+      else:
+        version_final = 0
+
+      st.session_state["version_actual"] = version_final
+      st.session_state["es_edicion"] = True
+
       datos_empresa = {
           "nombre": t_nombre,
           "email": t_email,
@@ -605,6 +650,7 @@ if check_password():
           "telefono": t_tel,
           "celular": t_cel,
           "nro": nro_presupuesto,
+          "version": version_final,
           "fecha": fecha_presupuesto.strftime("%d.%m.%Y"),
       }
       datos_cliente = {
@@ -622,26 +668,22 @@ if check_password():
           "obs": c_obs,
       }
 
-      # Guardar presupuesto en Supabase
       if supabase:
-        try:
-          payload = {
-              "nro_presupuesto": nro_presupuesto,
-              "fecha": str(fecha_presupuesto),
-              "cliente": c_nom,
-              "cliente_dir": c_dir,
-              "cliente_tel": c_tel,
-              "total": float(total_final),
-              "usuario": st.session_state.get("logged_user"),
-              "detalles": edited_df.to_dict(orient="records"),
-              "condiciones": condiciones,
-          }
-          supabase.table("presupuestos_taller").upsert(
-              payload, on_conflict=["nro_presupuesto"]
-          ).execute()
-          st.success("¡Presupuesto guardado en el historial de Supabase!")
-        except Exception as err_pr:
-          st.error(f"Error al guardar presupuesto en BD: {err_pr}")
+        payload = {
+            "nro_presupuesto": nro_presupuesto,
+            "version": version_final,
+            "fecha": str(fecha_presupuesto),
+            "cliente": c_nom,
+            "cliente_dir": c_dir,
+            "cliente_tel": c_tel,
+            "total": float(total_final),
+            "usuario": st.session_state.get("logged_user"),
+            "detalles": edited_df.to_dict(orient="records"),
+            "condiciones": condiciones,
+        }
+        supabase.table("presupuestos_taller").upsert(
+            payload, on_conflict=["nro_presupuesto"]
+        ).execute()
 
       pdf_buffer = generar_pdf(
           datos_empresa,
@@ -652,24 +694,33 @@ if check_password():
           logo_activo_b64,
       )
       st.download_button(
-          label="📥 Descargar Archivo PDF",
+          label=f"📥 Descargar PDF (v{version_final})",
           data=pdf_buffer,
-          file_name=f"Presupuesto_{nro_presupuesto}_{c_nom.replace(' ', '_')}.pdf",
+          file_name=(
+              f"Presupuesto_{nro_presupuesto}_v{version_final}_{c_nom.replace(' ', '_')}.pdf"
+          ),
           mime="application/pdf",
       )
 
   # ==========================================
-  # SECCIÓN 4: HISTORIAL DE PRESUPUESTOS (ABM)
+  # HISTORIAL DE PRESUPUESTOS (ABM)
   # ==========================================
   with st.expander("📂 Historial de Presupuestos Emitidos (ABM)"):
     if presupuestos_db:
       df_pres_hist = pd.DataFrame(presupuestos_db)
-      st.dataframe(
-          df_pres_hist[
-              ["nro_presupuesto", "fecha", "cliente", "total", "usuario"]
-          ],
-          use_container_width=True,
-      )
+      columnas_mostrar = [
+          c
+          for c in [
+              "nro_presupuesto",
+              "version",
+              "fecha",
+              "cliente",
+              "total",
+              "usuario",
+          ]
+          if c in df_pres_hist.columns
+      ]
+      st.dataframe(df_pres_hist[columnas_mostrar], use_container_width=True)
 
       col_h1, col_h2 = st.columns(2)
       with col_h1:
@@ -686,11 +737,28 @@ if check_password():
               for p in presupuestos_db
               if p["nro_presupuesto"] == nro_a_cargar
           )
-          st.session_state["cli_nombre"] = p_obj.get("cliente", "")
-          st.session_state["cli_dir"] = p_obj.get("cliente_dir", "")
-          st.session_state["cli_tel"] = p_obj.get("cliente_tel", "")
+          st.session_state["nro_presupuesto_val"] = str(
+              p_obj.get("nro_presupuesto", "")
+          )
+          
+          # Actualizar Clientes y Condiciones vía keys
+          st.session_state.cli_nom_key = p_obj.get("cliente", "")
+          st.session_state.cli_dir_key = p_obj.get("cliente_dir", "")
+          st.session_state.cli_tel_key = p_obj.get("cliente_tel", "")
+          
+          cond = p_obj.get("condiciones", {})
+          if cond:
+              st.session_state.obs_key = cond.get("obs", "")
+              st.session_state.pago_key = cond.get("pago", "")
+          
           st.session_state["items_actuales"] = p_obj.get("detalles", [])
-          st.success(f"Presupuesto N° {nro_a_cargar} cargado en el editor.")
+          st.session_state["version_actual"] = int(p_obj.get("version", 0))
+          st.session_state["es_edicion"] = True
+          
+          st.success(
+              f"Presupuesto N° {nro_a_cargar}"
+              f" (v{st.session_state['version_actual']}) cargado."
+          )
           st.rerun()
 
       with col_h2:
@@ -701,11 +769,8 @@ if check_password():
             and nro_a_cargar != "-- Elegir --"
         ):
           if supabase:
-            try:
-              supabase.table("presupuestos_taller").delete().eq(
-                  "nro_presupuesto", nro_a_cargar
-              ).execute()
-              st.success(f"Presupuesto N° {nro_a_cargar} eliminado.")
-              st.rerun()
-            except Exception as ex_d:
-              st.error(f"Error al eliminar: {ex_d}")
+            supabase.table("presupuestos_taller").delete().eq(
+                "nro_presupuesto", nro_a_cargar
+            ).execute()
+            st.success(f"Presupuesto N° {nro_a_cargar} eliminado.")
+            st.rerun()
