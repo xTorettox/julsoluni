@@ -15,7 +15,6 @@ try:
 except ImportError:
   create_client = None
 
-# Configuración inicial de la página con icono de formulario/sistema
 st.set_page_config(
     page_title="Gestión de Presupuestos - Taller",
     page_icon="📋",
@@ -75,7 +74,7 @@ def check_password():
   return True
 
 
-# --- GENERADOR DE PDF CON SOPORTE DE LOGO ---
+# --- GENERADOR DE PDF CON LOGO ---
 def generar_pdf(
     datos_empresa, datos_cliente, df_items, totales, condiciones, logo_b64=None
 ):
@@ -110,7 +109,6 @@ def generar_pdf(
       leading=13,
   )
 
-  # Si hay logo en Base64, lo incrustamos en una tabla junto a los datos del taller
   header_taller_cells = []
   if logo_b64:
     try:
@@ -144,7 +142,6 @@ def generar_pdf(
   elements.append(t_top)
   elements.append(Spacer(1, 10))
 
-  # Datos del Presupuesto y Cliente
   header_data = [
       [
           Paragraph(f"<b>PRESUPUESTO Nro.:</b> {datos_empresa['nro']}", normal_estilo),
@@ -174,7 +171,6 @@ def generar_pdf(
   elements.append(t_header)
   elements.append(Spacer(1, 12))
 
-  # Tabla de Ítems
   table_data = [["Item", "Cantidad", "Código", "Descripción", "Unitario", "Importe"]]
   for index, row in df_items.iterrows():
     table_data.append([
@@ -204,7 +200,6 @@ def generar_pdf(
   elements.append(t_items)
   elements.append(Spacer(1, 10))
 
-  # Totales
   totales_data = [
       ["", "", "", "NETO:", f"$ {totales['neto']:,.2f}"],
       ["", "", "", "IVA (21%):", f"$ {totales['iva']:,.2f}"],
@@ -222,7 +217,6 @@ def generar_pdf(
   elements.append(t_totales)
   elements.append(Spacer(1, 10))
 
-  # Condiciones Comerciales
   elements.append(Paragraph("<b>CONDICIONES COMERCIALES</b>", bold_estilo))
   cond_data = [
       [
@@ -267,40 +261,15 @@ def generar_pdf(
 
 # --- FLUJO PRINCIPAL ---
 if check_password():
-  st.title("🛠️ Gestión Integral de Presupuestos - Taller")
+  st.title("🛠️ Generador y Gestión de Presupuestos - Taller")
   st.write(
       f"Usuario conectado: **{st.session_state.get('logged_user', '')}**"
   )
 
-  # Menú Principal en Sidebar
-  menu = st.sidebar.selectbox(
-      "Menú de Operaciones",
-      [
-          "Nuevo Presupuesto",
-          "Gestionar Plantillas",
-          "ABM Logos",
-          "Buscar / Modificar Presupuestos",
-          "Clientes",
-      ],
-  )
+  # --- BARRA LATERAL (CONFIGURACIÓN, LOGO Y PLANTILLAS) ---
+  with st.sidebar:
+    st.header("⚙️ Configuración del Taller")
 
-  # Cargar Logo activo desde Supabase si existe
-  logo_activo_b64 = None
-  if supabase:
-    try:
-      res_logo = (
-          supabase.table("taller_config")
-          .select("*")
-          .eq("nombre_clave", "logo_activo")
-          .execute()
-      )
-      if res_logo.data:
-        logo_activo_b64 = res_logo.data[0].get("imagen_base64")
-    except:
-      pass
-
-  # Configuración general del taller en sidebar
-  with st.sidebar.expander("⚙️ Datos del Taller (Emisor)"):
     t_nombre = st.text_input("Nombre del Taller", "JOMAC COMERCIAL S.C.")
     t_email = st.text_input("E-mail", "ventas@jomac.com.ar")
     t_dir = st.text_input("Dirección", "JJ. Lastra 1120")
@@ -308,273 +277,38 @@ if check_password():
     t_tel = st.text_input("Teléfono", "0299-4434271")
     t_cel = st.text_input("Celular", "2995328146")
 
-  # ==========================================
-  # 1. NUEVO PRESUPUESTO (CON PLANTILLAS)
-  # ==========================================
-  if menu == "Nuevo Presupuesto":
-    st.subheader("📝 Crear Nuevo Presupuesto")
+    st.divider()
+    st.subheader("🖼️ Logo Institucional")
 
-    # Selector de Plantillas
-    plantilla_seleccionada = None
+    # Cargar Logo actual de Supabase
+    logo_activo_b64 = None
     if supabase:
       try:
-        res_p = supabase.table("presupuestos_plantillas").select("*").execute()
-        if res_p.data:
-          nombres_plantillas = ["-- Ninguna (En blanco) --"] + [
-              p["nombre_plantilla"] for p in res_p.data
-          ]
-          p_elegida = st.selectbox(
-              "Cargar desde Plantilla Predeterminada", nombres_plantillas
-          )
-          if p_elegida != "-- Ninguna (En blanco) --":
-            plantilla_seleccionada = next(
-                p for p in res_p.data if p["nombre_plantilla"] == p_elegida
-            )
+        res_logo = (
+            supabase.table("taller_config")
+            .select("*")
+            .eq("nombre_clave", "logo_activo")
+            .execute()
+        )
+        if res_logo.data:
+          logo_activo_b64 = res_logo.data[0].get("imagen_base64")
       except:
         pass
-
-    # Valores por defecto según plantilla o en blanco
-    def_obs = (
-        plantilla_seleccionada["observaciones_defecto"]
-        if plantilla_seleccionada
-        else "Precios sin IVA incluido."
-    )
-    def_pago = (
-        plantilla_seleccionada["condiciones_pago"]
-        if plantilla_seleccionada
-        else "Efectivo / Transferencia"
-    )
-    def_detalles = (
-        plantilla_seleccionada["detalles"]
-        if plantilla_seleccionada
-        and plantilla_seleccionada.get("detalles")
-        else [{
-            "Cantidad": 1.0,
-            "Código": "",
-            "Descripción": "",
-            "Unitario": 0.0,
-        }]
-    )
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-      nro_presupuesto = st.text_input("Número de Presupuesto", "25300")
-      fecha_presupuesto = st.date_input("Fecha")
-    with col2:
-      cliente_nombre = st.text_input("Cliente / Razón Social")
-      cliente_dir = st.text_input("Dirección del Cliente")
-    with col3:
-      cliente_ciudad = st.text_input("Ciudad / C.P.", "Neuquén (8300)")
-      cliente_tel = st.text_input("Teléfono del Cliente")
-
-    st.divider()
-    st.subheader("Detalle de Repuestos y Servicios")
-
-    df_inicial = pd.DataFrame(def_detalles)
-    edited_df = st.data_editor(
-        df_inicial, num_rows="dynamic", use_container_width=True, key="editor_p"
-    )
-
-    # Cálculos
-    if not edited_df.empty and "Cantidad" in edited_df.columns:
-      edited_df["Importe"] = edited_df["Cantidad"].astype(float) * edited_df[
-          "Unitario"
-      ].astype(float)
-      subtotal_neto = edited_df["Importe"].sum()
-    else:
-      subtotal_neto = 0.0
-
-    iva = subtotal_neto * 0.21
-    total_final = subtotal_neto + iva
-
-    st.markdown("---")
-    col_cond, col_tot = st.columns([2, 1])
-
-    with col_cond:
-      st.subheader("Condiciones Comerciales")
-      c_validez = st.text_input("Mantenimiento de la oferta", "7 días")
-      c_entrega = st.text_input("Plazo de entrega", "Inmediata")
-      c_pago = st.text_input("Condiciones de pago", value=def_pago)
-      c_vendedor = st.text_input("Vendedor / Mecánico", "Jomac")
-      c_obs = st.text_area("Observaciones", value=def_obs)
-
-    with col_tot:
-      st.subheader("Totales")
-      st.write(f"**NETO:** $ {subtotal_neto:,.2f}")
-      st.write(f"**IVA (21%):** $ {iva:,.2f}")
-      st.markdown(f"### **TOTAL: $ {total_final:,.2f}**")
-
-    st.divider()
-
-    if st.button("💾 Guardar y Generar PDF", type="primary"):
-      if not cliente_nombre:
-        st.warning("¡Falta ingresar el nombre del cliente!")
-      else:
-        datos_empresa = {
-            "nombre": t_nombre,
-            "email": t_email,
-            "direccion": t_dir,
-            "ciudad": t_ciudad,
-            "telefono": t_tel,
-            "celular": t_cel,
-            "nro": nro_presupuesto,
-            "fecha": fecha_presupuesto.strftime("%d.%m.%Y"),
-        }
-        datos_cliente = {
-            "nombre": cliente_nombre,
-            "dir": cliente_dir,
-            "ciudad": cliente_ciudad,
-            "tel": cliente_tel,
-        }
-        totales = {"neto": subtotal_neto, "iva": iva, "total": total_final}
-        condiciones = {
-            "validez": c_validez,
-            "entrega": c_entrega,
-            "pago": c_pago,
-            "vendedor": c_vendedor,
-            "obs": c_obs,
-        }
-
-        if supabase:
-          try:
-            payload = {
-                "nro_presupuesto": nro_presupuesto,
-                "fecha": str(fecha_presupuesto),
-                "cliente": cliente_nombre,
-                "cliente_dir": cliente_dir,
-                "cliente_tel": cliente_tel,
-                "total": float(total_final),
-                "usuario": st.session_state.get("logged_user"),
-                "detalles": edited_df.to_dict(orient="records"),
-                "condiciones": condiciones,
-            }
-            supabase.table("presupuestos_taller").upsert(
-                payload, on_conflict=["nro_presupuesto"]
-            ).execute()
-          except Exception as db_err:
-            st.warning(f"Error al sincronizar con BD: {db_err}")
-
-        pdf_buffer = generar_pdf(
-            datos_empresa,
-            datos_cliente,
-            edited_df,
-            totales,
-            condiciones,
-            logo_activo_b64,
-        )
-        st.download_button(
-            label="📄 Descargar PDF del Presupuesto",
-            data=pdf_buffer,
-            file_name=(
-                f"Presupuesto_{nro_presupuesto}_{cliente_nombre.replace(' ', '_')}.pdf"
-            ),
-            mime="application/pdf",
-        )
-
-  # ==========================================
-  # 2. GESTIÓN DE PLANTILLAS (ABM DE PLANTILLAS)
-  # ==========================================
-  elif menu == "Gestionar Plantillas":
-    st.subheader("📋 ABM de Plantillas de Presupuesto")
-    st.write(
-        "Acá podés crear plantillas predefinidas (como la de Service con sus"
-        " filtros y repuestos) para cargarlas en un clic."
-    )
-
-    if supabase:
-      try:
-        res_all_p = supabase.table("presupuestos_plantillas").select("*").execute()
-        if res_all_p.data:
-          st.markdown("#### Plantillas Guardadas")
-          st.dataframe(
-              pd.DataFrame(res_all_p.data)[
-                  ["nombre_plantilla", "condiciones_pago"]
-              ],
-              use_container_width=True,
-          )
-      except:
-        pass
-
-    with st.form("form_nueva_plantilla"):
-      st.markdown("#### Crear / Registrar Nueva Plantilla")
-      np_nombre = st.text_input(
-          "Nombre de la Plantilla (ej: Plantilla Service Hilux)"
-      )
-      np_pago = st.text_input(
-          "Condiciones de Pago por Defecto", "Efectivo / Transferencia"
-      )
-      np_obs = st.text_area(
-          "Observaciones por Defecto", "Precios sujetos a variación."
-      )
-
-      st.write("Ítems precargados de la plantilla:")
-      df_plantilla_base = pd.DataFrame([
-          {
-              "Cantidad": 1.0,
-              "Código": "LX4368",
-              "Descripción": "F AIR TOYOTA HILUX 2016 MAHLE",
-              "Unitario": 47922.27,
-          },
-          {
-              "Cantidad": 1.0,
-              "Código": "OC988",
-              "Descripción": "F ACEI TOYOTA HILUX OC988 MAHLE",
-              "Unitario": 9024.34,
-          },
-      ])
-      df_p_edit = st.data_editor(
-          df_plantilla_base, num_rows="dynamic", use_container_width=True
-      )
-
-      btn_guardar_p = st.form_submit_button(
-          "Guardar Plantilla en Base de Datos"
-      )
-
-      if btn_guardar_p and np_nombre and supabase:
-        try:
-          supabase.table("presupuestos_plantillas").upsert(
-              {
-                  "nombre_plantilla": np_nombre,
-                  "condiciones_pago": np_pago,
-                  "observaciones_defecto": np_obs,
-                  "detalles": df_p_edit.to_dict(orient="records"),
-              },
-              on_conflict=["nombre_plantilla"],
-          ).execute()
-          st.success(
-              f"¡Plantilla '{np_nombre}' guardada con éxito en Supabase!"
-          )
-          st.rerun()
-        except Exception as e:
-          st.error(f"Error al guardar plantilla: {e}")
-
-  # ==========================================
-  # 3. ABM LOGOS (GESTIÓN DE IMÁGENES)
-  # ==========================================
-  elif menu == "ABM Logos":
-    st.subheader("🖼️ ABM y Gestión del Logo Institucional")
-    st.write(
-        "Subí el logo de tu taller. Se almacenará en la base de datos y se"
-        " usará automáticamente en los PDFs."
-    )
 
     if logo_activo_b64:
-      st.markdown("#### Logo Actual en Uso:")
       st.image(
-          base64.b64decode(logo_activo_b64), width=200, caption="Logo Activo"
+          base64.b64decode(logo_activo_b64),
+          width=150,
+          caption="Logo Actual en BD",
       )
     else:
-      st.info("No hay ningún logo activo cargado todavía.")
+      st.info("Sin logo cargado.")
 
-    st.divider()
     archivo_logo = st.file_uploader(
-        "Seleccionar archivo de imagen (PNG / JPG)", type=["png", "jpg", "jpeg"]
+        "Subir / Cambiar Logo", type=["png", "jpg", "jpeg"]
     )
-
-    if archivo_logo and st.button("Guardar y Activar Logo", type="primary"):
-      bytes_img = archivo_logo.read()
-      b64_str = base64.b64encode(bytes_img).decode("utf-8")
-
+    if archivo_logo and st.button("Guardar Logo en BD"):
+      b64_str = base64.b64encode(archivo_logo.read()).decode("utf-8")
       if supabase:
         try:
           supabase.table("taller_config").upsert(
@@ -585,83 +319,261 @@ if check_password():
               },
               on_conflict=["nombre_clave"],
           ).execute()
-          st.success("¡Logo actualizado y guardado en la base de datos!")
+          st.success("¡Logo actualizado!")
           st.rerun()
         except Exception as e:
-          st.error(f"Error al guardar el logo en Supabase: {e}")
+          st.error(f"Error: {e}")
 
-  # ==========================================
-  # 4. BUSCAR / MODIFICAR PRESUPUESTOS
-  # ==========================================
-  elif menu == "Buscar / Modificar Presupuestos":
-    st.subheader("🔍 Consultar y Editar Presupuestos Emitidos")
-
-    if supabase:
-      try:
-        res_pres = (
-            supabase.table("presupuestos_taller")
-            .select("*")
-            .order("fecha", desc=True)
-            .execute()
+    st.divider()
+    st.subheader("📑 Guardar Plantilla Rápida")
+    nombre_nueva_plantilla = st.text_input("Nombre de la Plantilla")
+    if st.button("💾 Guardar Estado Actual como Plantilla"):
+      if not nombre_nueva_plantilla:
+        st.warning("Ingresá un nombre para la plantilla.")
+      else:
+        # Guardará el estado que esté en la sesión actual
+        items_a_guardar = st.session_state.get(
+            "editor_items",
+            [
+                {
+                    "Cantidad": 1.0,
+                    "Código": "",
+                    "Descripción": "",
+                    "Unitario": 0.0,
+                }
+            ],
         )
-        if res_pres.data:
-          df_hist = pd.DataFrame(res_pres.data)
-          st.dataframe(
-              df_hist[
-                  ["nro_presupuesto", "fecha", "cliente", "total", "usuario"]
-              ],
-              use_container_width=True,
-          )
+        if supabase:
+          try:
+            supabase.table("presupuestos_plantillas").upsert(
+                {
+                    "nombre_plantilla": nombre_nueva_plantilla,
+                    "detalles": items_a_guardar,
+                },
+                on_conflict=["nombre_plantilla"],
+            ).execute()
+            st.success(f"¡Plantilla '{nombre_nueva_plantilla}' guardada!")
+          except Exception as ex:
+            st.error(f"Error: {ex}")
 
-          nro_sel = st.selectbox(
-              "Seleccioná Nro de Presupuesto para Editar",
-              df_hist["nro_presupuesto"].tolist(),
+  # --- CUERPO PRINCIPAL ---
+
+  # 1. Selector de Plantillas Disponibles para Cargar
+  plantilla_cargada = None
+  if supabase:
+    try:
+      res_p = supabase.table("presupuestos_plantillas").select("*").execute()
+      if res_p.data:
+        nombres_p = ["-- Cargar Plantilla Predeterminada --"] + [
+            p["nombre_plantilla"] for p in res_p.data
+        ]
+        sel_p = st.selectbox("⚡ Cargar ítems desde Plantilla", nombres_p)
+        if sel_p != "-- Cargar Plantilla Predeterminada --":
+          plantilla_cargada = next(
+              p for p in res_p.data if p["nombre_plantilla"] == sel_p
           )
-          if nro_sel:
-            reg = next(
-                item for item in res_pres.data if item["nro_presupuesto"] == nro_sel
+    except:
+      pass
+
+  st.divider()
+
+  # 2. Gestión de Clientes (Botones estratégicos)
+  st.subheader("👤 Datos del Cliente")
+
+  col_c1, col_c2 = st.columns([3, 1])
+  cliente_nombre_val = ""
+  cliente_dir_val = ""
+  cliente_ciudad_val = "Neuquén (8300)"
+  cliente_tel_val = ""
+
+  if supabase:
+    try:
+      res_cli = supabase.table("clientes_taller").select("*").execute()
+      clientes_db = res_cli.data if res_cli.data else []
+    except:
+      clientes_db = []
+  else:
+    clientes_db = []
+
+  with col_c1:
+    if clientes_db:
+      nombres_clientes = ["-- Seleccionar Cliente Existente --"] + [
+          c["nombre"] for c in clientes_db
+      ]
+      cliente_elegido_combo = st.selectbox(
+          "📂 Cargar Cliente Guardado", nombres_clientes
+      )
+      if cliente_elegido_combo != "-- Seleccionar Cliente Existente --":
+        cli_obj = next(
+            c for c in clientes_db if c["nombre"] == cliente_elegido_combo
+        )
+        cliente_nombre_val = cli_obj.get("nombre", "")
+        cliente_dir_val = cli_obj.get("direccion", "")
+        cliente_ciudad_val = cli_obj.get("ciudad", "Neuquén (8300)")
+        cliente_tel_val = cli_obj.get("telefono", "")
+
+  # Formulario de datos del cliente editable
+  col1, col2, col3 = st.columns(3)
+  with col1:
+    nro_presupuesto = st.text_input("Número de Presupuesto", "135")
+    fecha_presupuesto = st.date_input("Fecha")
+  with col2:
+    cliente_nombre = st.text_input(
+        "Cliente / Razón Social", value=cliente_nombre_val
+    )
+    cliente_dir = st.text_input("Dirección del Cliente", value=cliente_dir_val)
+  with col3:
+    cliente_ciudad = st.text_input("Ciudad / C.P.", value=cliente_ciudad_val)
+    cliente_tel = st.text_input("Teléfono del Cliente", value=cliente_tel_val)
+
+  # Botón para guardar cliente comparando si ya existe
+  if st.button("💾 Guardar Cliente en Base de Datos"):
+    if not cliente_nombre:
+      st.warning("Ingresá al menos el nombre del cliente.")
+    else:
+      if supabase:
+        try:
+          # Verificamos si ya existe por nombre
+          existente = [
+              c for c in clientes_db if c["nombre"].lower() == cliente_nombre.lower()
+          ]
+          if existente:
+            st.info(
+                f"El cliente '{cliente_nombre}' ya se encuentra en la base de"
+                " datos."
             )
-            with st.form("form_edit_pres"):
-              e_cli = st.text_input("Cliente", value=reg["cliente"])
-              e_tot = st.number_input("Total ($)", value=float(reg["total"]))
-              detalles_previos = pd.DataFrame(reg.get("detalles", []))
-              e_dets = st.data_editor(
-                  detalles_previos, use_container_width=True
-              )
+          else:
+            supabase.table("clientes_taller").insert({
+                "nombre": cliente_nombre,
+                "direccion": cliente_dir,
+                "ciudad": cliente_ciudad,
+                "telefono": cliente_tel,
+            }).execute()
+            st.success(
+                f"¡Cliente '{cliente_nombre}' guardado con éxito en la BD!"
+            )
+            st.rerun()
+        except Exception as e:
+          st.error(f"Error al guardar cliente: {e}")
 
-              if st.form_submit_button("Actualizar Presupuesto"):
-                supabase.table("presupuestos_taller").update({
-                    "cliente": e_cli,
-                    "total": e_tot,
-                    "detalles": e_dets.to_dict(orient="records"),
-                }).eq("nro_presupuesto", nro_sel).execute()
-                st.success("¡Actualizado con éxito!")
-                st.rerun()
-      except Exception as ex:
-        st.error(f"Error cargando historial: {ex}")
+  st.divider()
+  st.subheader("📦 Detalle de Repuestos y Servicios")
 
-  # ==========================================
-  # 5. CLIENTES
-  # ==========================================
-  elif menu == "Clientes":
-    st.subheader("📇 Directorio de Clientes")
-    if supabase:
-      try:
-        res_c = supabase.table("clientes_taller").select("*").execute()
-        if res_c.data:
-          st.dataframe(pd.DataFrame(res_c.data), use_container_width=True)
-      except:
-        pass
+  # Determinar los ítems iniciales
+  if plantilla_cargada and plantilla_cargada.get("detalles"):
+    df_inicial = pd.DataFrame(plantilla_cargada["detalles"])
+  else:
+    df_inicial = pd.DataFrame([
+        {
+            "Cantidad": 1.0,
+            "Código": "",
+            "Descripción": "",
+            "Unitario": 0.0,
+        }
+    ])
 
-    with st.form("form_cliente"):
-      nc_nom = st.text_input("Nombre / Razón Social")
-      nc_dir = st.text_input("Dirección")
-      nc_tel = st.text_input("Teléfono")
-      if st.form_submit_button("Guardar Cliente") and nc_nom and supabase:
-        supabase.table("clientes_taller").insert({
-            "nombre": nc_nom,
-            "direccion": nc_dir,
-            "telefono": nc_tel,
-        }).execute()
-        st.success("¡Cliente guardado!")
-        st.rerun()
+  edited_df = st.data_editor(
+      df_inicial,
+      num_rows="dynamic",
+      use_container_width=True,
+      key="editor_items",
+  )
+
+  # Cálculos de Totales
+  if not edited_df.empty and "Cantidad" in edited_df.columns:
+    edited_df["Importe"] = edited_df["Cantidad"].astype(float) * edited_df[
+        "Unitario"
+    ].astype(float)
+    subtotal_neto = edited_df["Importe"].sum()
+  else:
+    subtotal_neto = 0.0
+
+  iva = subtotal_neto * 0.21
+  total_final = subtotal_neto + iva
+
+  st.markdown("---")
+  col_cond, col_tot = st.columns([2, 1])
+
+  with col_cond:
+    st.subheader("Condiciones Comerciales")
+    c_validez = st.text_input("Mantenimiento de la oferta", "7 días")
+    c_entrega = st.text_input("Plazo de entrega", "Inmediata")
+    c_pago = st.text_input(
+        "Condiciones de pago", "Cuenta corriente / Transferencia"
+    )
+    c_vendedor = st.text_input("Vendedor / Mecánico", "Jomac")
+    c_obs = st.text_area("Observaciones", "Precios sin IVA incluido.")
+
+  with col_tot:
+    st.subheader("Totales")
+    st.write(f"**NETO:** $ {subtotal_neto:,.2f}")
+    st.write(f"**IVA (21%):** $ {iva:,.2f}")
+    st.markdown(f"### **TOTAL: $ {total_final:,.2f}**")
+
+  st.divider()
+
+  if st.button("📄 Generar y Descargar PDF del Presupuesto", type="primary"):
+    if not cliente_nombre:
+      st.warning("¡Falta ingresar el nombre del cliente!")
+    else:
+      datos_empresa = {
+          "nombre": t_nombre,
+          "email": t_email,
+          "direccion": t_dir,
+          "ciudad": t_ciudad,
+          "telefono": t_tel,
+          "celular": t_cel,
+          "nro": nro_presupuesto,
+          "fecha": fecha_presupuesto.strftime("%d.%m.%Y"),
+      }
+      datos_cliente = {
+          "nombre": cliente_nombre,
+          "dir": cliente_dir,
+          "ciudad": cliente_ciudad,
+          "tel": cliente_tel,
+      }
+      totales = {"neto": subtotal_neto, "iva": iva, "total": total_final}
+      condiciones = {
+          "validez": c_validez,
+          "entrega": c_entrega,
+          "pago": c_pago,
+          "vendedor": c_vendedor,
+          "obs": c_obs,
+      }
+
+      # Almacenar en historial de presupuestos emitidos
+      if supabase:
+        try:
+          payload = {
+              "nro_presupuesto": nro_presupuesto,
+              "fecha": str(fecha_presupuesto),
+              "cliente": cliente_nombre,
+              "cliente_dir": cliente_dir,
+              "cliente_tel": cliente_tel,
+              "total": float(total_final),
+              "usuario": st.session_state.get("logged_user"),
+              "detalles": edited_df.to_dict(orient="records"),
+              "condiciones": condiciones,
+          }
+          supabase.table("presupuestos_taller").upsert(
+              payload, on_conflict=["nro_presupuesto"]
+          ).execute()
+        except:
+          pass
+
+      pdf_buffer = generar_pdf(
+          datos_empresa,
+          datos_cliente,
+          edited_df,
+          totales,
+          condiciones,
+          logo_activo_b64,
+      )
+      st.download_button(
+          label="📥 Descargar Archivo PDF",
+          data=pdf_buffer,
+          file_name=(
+              f"Presupuesto_{nro_presupuesto}_{cliente_nombre.replace(' ', '_')}.pdf"
+          ),
+          mime="application/pdf",
+      )
