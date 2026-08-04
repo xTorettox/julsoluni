@@ -3,6 +3,7 @@ import io
 import os
 from datetime import datetime
 import pandas as pd
+from PIL import Image as PILImage  # <--- Importante para calcular el aspect ratio
 import streamlit as st
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -94,7 +95,7 @@ def generar_pdf(
       "TituloEstilo",
       parent=styles["Heading1"],
       fontName="Helvetica-Bold",
-      fontSize=16,
+      fontSize=14,
       textColor=colors.HexColor("#1A202C"),
       spaceAfter=4,
   )
@@ -109,42 +110,55 @@ def generar_pdf(
       leading=13,
   )
 
-  header_taller_cells = []
+  # --- CABECERA: LOGO ARRIBA Y DATOS ABAJO ---
   if logo_b64:
     try:
       img_data = base64.b64decode(logo_b64)
       img_buffer = io.BytesIO(img_data)
-      logo_rl = RLImage(img_buffer, width=110, height=45)
-      header_taller_cells.append(logo_rl)
-    except:
-      header_taller_cells.append(
+
+      # 1. Leemos las dimensiones reales para no deformar la imagen
+      pil_img = PILImage.open(img_buffer)
+      orig_w, orig_h = pil_img.size
+
+      # 2. Fijamos topes máximos (ancho y alto)
+      max_w = 180.0
+      max_h = 65.0
+
+      # 3. Calculamos la escala manteniendo la proporción exacta
+      ratio = min(max_w / orig_w, max_h / orig_h)
+      new_w = orig_w * ratio
+      new_h = orig_h * ratio
+
+      img_buffer.seek(0)
+      logo_rl = RLImage(img_buffer, width=new_w, height=new_h)
+      logo_rl.hAlign = "LEFT"
+
+      elements.append(logo_rl)
+      elements.append(Spacer(1, 8))
+    except Exception as e:
+      elements.append(
           Paragraph(f"<b>{datos_empresa['nombre']}</b>", titulo_estilo)
       )
   else:
-    header_taller_cells.append(
+    elements.append(
         Paragraph(f"<b>{datos_empresa['nombre']}</b>", titulo_estilo)
     )
 
+  # Datos del Emisor colocados justo debajo del logo
   info_taller_text = f"""
-    <b>E-mail:</b> {datos_empresa['email']}<br/>
-    <b>Dirección:</b> {datos_empresa['direccion']} - {datos_empresa['ciudad']}<br/>
+    <b>{datos_empresa['nombre']}</b><br/>
+    <b>E-mail:</b> {datos_empresa['email']} | <b>Dirección:</b> {datos_empresa['direccion']} - {datos_empresa['ciudad']}<br/>
     <b>Tel/Cel:</b> {datos_empresa['telefono']} / {datos_empresa['celular']}
     """
-  header_taller_cells.append(Paragraph(info_taller_text, normal_estilo))
+  elements.append(Paragraph(info_taller_text, normal_estilo))
+  elements.append(Spacer(1, 14))
 
-  t_top = Table([header_taller_cells], colWidths=[130, 370])
-  t_top.setStyle(
-      TableStyle([
-          ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-          ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-      ])
-  )
-  elements.append(t_top)
-  elements.append(Spacer(1, 10))
+  # Texto con número y versión
+  nro_ver_str = f"{datos_empresa['nro']} (v{datos_empresa.get('version', 0)})"
 
   header_data = [
       [
-          Paragraph(f"<b>PRESUPUESTO Nro.:</b> {datos_empresa['nro']}", normal_estilo),
+          Paragraph(f"<b>PRESUPUESTO Nro.:</b> {nro_ver_str}", normal_estilo),
           Paragraph(f"<b>FECHA:</b> {datos_empresa['fecha']}", normal_estilo),
       ],
       [
@@ -257,7 +271,6 @@ def generar_pdf(
   doc.build(elements)
   buffer.seek(0)
   return buffer
-
 
 # --- FLUJO PRINCIPAL ---
 if check_password():
